@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Road to Fogo Mainnet</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      background: linear-gradient(120deg, #744eaa, #5b340b 100%);
+      color: #fff;
+      font-family: 'Orbitron', Arial, sans-serif;
+      margin: 0;
+      padding: 0;
+      text-align: center;
+      min-height: 100vh;
+    }
+    #container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      position: relative;
+    }
+    h1 {
+      margin-top: 32px;
+      font-size: 2.5em;
+      letter-spacing: 2px;
+    }
+    #desc {
+      font-size: 1.25em;
+      margin-bottom: 32px;
+      margin-top: 16px;
+      max-width: 600px;
+    }
+    button {
+      background: #ffc411;
+      border: none;
+      padding: 16px 32px;
+      border-radius: 32px;
+      color: #3c2c00;
+      font-family: inherit;
+      font-size: 1.25em;
+      font-weight: 700;
+      letter-spacing: 1px;
+      cursor: pointer;
+      box-shadow: 0 4px 16px #0006;
+      margin-top: 24px;
+      transition: background 0.2s;
+    }
+    button:hover {
+      background: #ffd360;
+    }
+    #gameCanvas {
+      background: #222;
+      border: 6px solid #fff4;
+      border-radius: 18px;
+      margin: 32px 0;
+      display: none;
+    }
+    #endPanel, #losePanel {
+      display: none;
+      background: #222c;
+      padding: 32px;
+      border-radius: 24px;
+      margin-top: 32px;
+      box-shadow: 0 6px 30px #0009;
+      position: absolute;
+      left: 0; right: 0; margin-left: auto; margin-right: auto;
+      max-width: 400px;
+      z-index: 10;
+    }
+    #endPanel h2, #losePanel h2 {
+      color: #ffc411;
+      font-size: 2em;
+      margin-bottom: 24px;
+      margin-top: 0;
+    }
+    #resultTime {
+      color: #ffffff;
+      margin-top: 14px;
+      font-family: 'Orbitron', Arial, sans-serif;
+      font-size: 1.18em;
+      letter-spacing: 2px;
+    }
+  </style>
+</head>
+<body>
+<div id="container">
+  <h1>Welcome to the game "Road to Fogo Mainnet"</h1>
+  <div id="desc">
+    Your goal is to run as fast as possible and fight off monsters. At the end, you will find the way forward...
+  </div>
+  <button id="startBtn">Mainnet</button>
+  <canvas id="gameCanvas" width="900" height="420"></canvas>
+  <div id="endPanel">
+    <h2>Well done, we are closer to Fogo Mainnet.</h2>
+    <div id="resultTimeWin"></div>
+    <button id="restartBtn">Restart</button>
+  </div>
+  <div id="losePanel">
+    <h2>You lost!</h2>
+    <div id="resultTimeLose"></div>
+    <button id="restartBtn2">Restart</button>
+  </div>
+</div>
+<script>
+const startBtn = document.getElementById('startBtn');
+const restartBtn = document.getElementById('restartBtn');
+const restartBtn2 = document.getElementById('restartBtn2');
+const desc = document.getElementById('desc');
+const h1 = document.querySelector('h1');
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const endPanel = document.getElementById('endPanel');
+const losePanel = document.getElementById('losePanel');
+const resultTimeWin = document.getElementById('resultTimeWin');
+const resultTimeLose = document.getElementById('resultTimeLose');
+let images = {}, lost = false, timer = 0, timerInterval = null, finishedTime = '';
+
+function loadImages(sources, callback) {
+  let loaded = 0, num = Object.keys(sources).length;
+  for (let src in sources) {
+    images[src] = new Image();
+    images[src].onload = () => { if (++loaded >= num) callback(); };
+    images[src].src = sources[src];
+  }
+}
+
+class Player {
+  constructor() {
+    this.w = 46; this.h = 54;
+    this.x = 120; this.y = 320;
+    this.vy = 0; this.onGround = false;
+    this.dir = 1;
+    this.shootDelay = 0;
+    this.ammo = 7;
+    this.reload = 0;
+  }
+  move(ax, dt) {
+    this.x += ax*220*dt;
+    this.dir = ax !== 0 ? ax/Math.abs(ax) : this.dir;
+  }
+  jump() { if (this.onGround) this.vy = -330; }
+  canShoot() {
+    return this.ammo > 0 && this.reload <= 0 && this.shootDelay <= 0;
+  }
+  shoot(bullets) {
+    if (this.canShoot()) {
+      bullets.push(new Bullet(this.x + this.dir*32, this.y + 18, this.dir));
+      this.ammo--;
+      this.shootDelay = 0.3;
+      if (this.ammo === 0) this.reload = 2;
+    }
+  }
+  update(dt, platforms) {
+    this.shootDelay -= dt;
+    if (this.reload > 0) {
+      this.reload -= dt;
+      if (this.reload <= 0) {
+        this.ammo = 7;
+        this.reload = 0;
+      }
+    }
+    this.vy += 820 * dt;
+    this.y += this.vy * dt;
+    this.onGround = false;
+    for (let p of platforms)
+      if (rectIntersect(this.x, this.y, this.w, this.h, p.x, p.y, p.w, p.h)
+         && this.vy > 0 && this.y + this.h - 10 < p.y + p.h) {
+        this.onGround = true; this.y = p.y - this.h; this.vy = 0;
+      }
+    if (this.y > 370) { this.y = 370; this.vy = 0; this.onGround = true; }
+  }
+  draw(ctx) { ctx.drawImage(images.fogo1, this.x, this.y, this.w, this.h); }
+}
+class Monster {
+  constructor(x, y) {
+    this.w = 40; this.h = 52;
+    this.x = x; this.y = y;
+    this.vx = -34 - Math.random() * 24;
+    this.hp = 1;
+    this.shootDelay = Math.random() * 2 + 1;
+  }
+  shoot(monsterBullets, px) {
+    if (this.shootDelay <= 0) {
+      let dx = Math.sign(px - this.x);
+      monsterBullets.push(new Bullet(this.x, this.y + 24, dx, true));
+      this.shootDelay = 1.3 + Math.random() * 1.7;
+    }
+  }
+  update(dt, px) {
+    this.x += this.vx * dt;
+    this.shootDelay -= dt;
+    if (Math.abs(this.x - px) < 240)
+      this.shoot(monsterBullets, px);
+  }
+  draw(ctx) { ctx.drawImage(images.fogo2, this.x, this.y, this.w, this.h); }
+}
+class Bullet {
+  constructor(x, y, dir, enemy = false) {
+    this.x = x; this.y = y;
+    this.r = 8;
+    this.dir = dir;
+    this.enemy = enemy;
+  }
+  update(dt) { this.x += this.dir * 260 * dt; }
+  draw(ctx) {
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.r, 0, 7);
+    ctx.fillStyle = this.enemy ? "#FF2D2D" : '#ffc411';
+    ctx.fill();
+  }
+}
+class Platform {
+  constructor(x, y, w, h) { this.x = x; this.y = y; this.w = w; this.h = h; }
+  draw(ctx) {
+    ctx.fillStyle = "#824517";
+    ctx.fillRect(this.x, this.y, this.w, this.h);
+    ctx.strokeStyle = "#372205";
+    ctx.strokeRect(this.x, this.y, this.w, this.h);
+  }
+}
+class Spike {
+  constructor(x) {
+    this.w = 26; this.h = 26;
+    this.x = x; this.y = -this.h;
+    this.vy = 75;
+    this.hit = false;
+  }
+  update(dt) { this.y += this.vy * dt; }
+  draw(ctx) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(this.x + this.w / 2, this.y);
+    ctx.lineTo(this.x, this.y + this.h);
+    ctx.lineTo(this.x + this.w, this.y + this.h);
+    ctx.closePath();
+    ctx.fillStyle = "#fff8";
+    ctx.fill();
+    ctx.strokeStyle = "#ffa900";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+let keys = {}, bullets = [], monsterBullets = [], monsters = [],
+    platforms = [], monstersKilled = 0, player, mapEndX = 2800, exitUnlocked = false, exitRect;
+let spikes = [], spikeTimer = 0;
+
+function rectIntersect(x1, y1, w1, h1, x2, y2, w2, h2) {
+  return x1 < w2 + x2 && x1 + w1 > x2 && y1 < h2 + y2 && y1 + h1 > y2;
+}
+
+document.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space' && player && typeof player.shoot === 'function') {
+    player.shoot(bullets);
+    e.preventDefault();
+  }
+});
+document.addEventListener('keyup', e => keys[e.code] = false);
+
+function spawnPlatforms() {
+  platforms = [new Platform(0, 375, mapEndX + 200, 50)];
+  for (let i = 400; i < mapEndX - 200; i += 420)
+    platforms.push(new Platform(i + 70, 340 - Math.random() * 80, 80 + Math.random() * 60, 20));
+}
+function spawnMonsters() {
+  monsters = [];
+  let count = 40;
+  for (let i = 0; i < count; i++) {
+    let x = 400 + i * 68 + Math.random() * 50, y = i % 2 === 0 ? 326 : 280;
+    monsters.push(new Monster(x, y));
+  }
+}
+function resetGame() {
+  lost = false;
+  monstersKilled = 0;
+  exitUnlocked = false;
+  player = new Player();
+  spawnPlatforms(); spawnMonsters();
+  bullets = []; monsterBullets = [];
+  spikes = []; spikeTimer = 0;
+  exitRect = { x: mapEndX, y: 280, w: 70, h: 90 };
+  timer = 0;
+  finishedTime = '';
+}
+function formatTime(sec) {
+  sec = Math.floor(sec);
+  let m = Math.floor(sec/60), s = sec%60;
+  return (m < 10 ? '0'+m : m) + ':' + (s < 10 ? '0'+s : s);
+}
+
+function drawUI() {
+  ctx.save();
+  ctx.font = '22px Orbitron, Arial';
+  ctx.fillStyle = "#fff";
+  ctx.fillText('Monsters defeated: ' + monstersKilled, 28, 34);
+  ctx.font = '18px Orbitron, Arial';
+  let panelY = 62;
+  if (player.reload > 0) {
+    ctx.fillStyle = "#cd1919";
+    ctx.fillText('Reloading... ' + Math.ceil(player.reload) + 's', 28, panelY);
+  } else {
+    ctx.fillStyle = "#ffc411";
+    ctx.fillText('Ammo: ' + player.ammo + ' / 7', 28, panelY);
+  }
+  // Draw timer under ammo
+  ctx.font = '18px Orbitron, Arial';
+  ctx.fillStyle = "#b0d8ff";
+  ctx.fillText('Time: ' + formatTime(timer), 28, panelY+24);
+  ctx.restore();
+}
+function drawExit() {
+  ctx.save();
+  ctx.fillStyle = '#ffc411dd';
+  ctx.fillRect(exitRect.x, exitRect.y, exitRect.w, exitRect.h);
+  ctx.font = 'bold 18px Orbitron, Arial';
+  ctx.fillStyle = "#3c2c00";
+  ctx.fillText("EXIT", exitRect.x + 10, exitRect.y + 55);
+  ctx.restore();
+}
+function spawnSpikes() {
+  let camX = Math.max(0, Math.min(player.x - 200, mapEndX - canvas.width + 100));
+  for(let i=0; i<3; i++) {
+    let spikeX = camX + Math.random() * (canvas.width - 36);
+    spikes.push(new Spike(spikeX));
+  }
+}
+
+function gameLoop(ts) {
+  if (lost) return;
+  const dt = 1 / 60;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  timer += dt;
+
+  let camX = Math.max(0, Math.min(player.x - 200, mapEndX - canvas.width + 100));
+  ctx.save();
+  ctx.translate(-camX, 0);
+
+  platforms.forEach(p => p.draw(ctx));
+  if (exitUnlocked) drawExit();
+
+  monsters.forEach(mon => { mon.draw(ctx); mon.update(dt, player.x); });
+  bullets.forEach(b => { b.draw(ctx); b.update(dt); });
+  monsterBullets.forEach(b => { b.draw(ctx); b.update(dt); });
+  spikes.forEach(s => { s.draw(ctx); });
+  player.draw(ctx);
+
+  ctx.restore();
+  drawUI();
+
+  let ax = 0;
+  if (keys['ArrowLeft'] || keys['KeyA']) ax = -1;
+  if (keys['ArrowRight'] || keys['KeyD']) ax = 1;
+  player.move(ax, dt);
+  if ((keys['ArrowUp'] || keys['KeyW'])) { player.jump(); }
+  player.update(dt, platforms);
+
+  bullets = bullets.filter(b => {
+    for (let mon of monsters)
+      if (!b.enemy && rectIntersect(b.x - b.r, b.y - b.r, b.r * 2, b.r * 2, mon.x, mon.y, mon.w, mon.h)) {
+        monstersKilled++;
+        monsters = monsters.filter(z => z !== mon);
+        return false;
+      }
+    return b.x > -40 && b.x < mapEndX + 40;
+  });
+  monsterBullets = monsterBullets.filter(b => {
+    if (b.enemy && rectIntersect(player.x, player.y, player.w, player.h, b.x - b.r, b.y - b.r, b.r * 2, b.r * 2)) {
+      loseGame();
+      return false;
+    }
+    return b.x > -40 && b.x < mapEndX + 40;
+  });
+  for (let mon of monsters)
+    if (rectIntersect(player.x, player.y, player.w, player.h, mon.x, mon.y, mon.w, mon.h)) {
+      loseGame();
+      return;
+    }
+  spikes.forEach(spike => {
+    spike.update(dt);
+    if (
+      rectIntersect(
+        spike.x, spike.y, spike.w, spike.h,
+        player.x, player.y, player.w, player.h
+      )
+    ) {
+      loseGame();
+      return;
+    }
+  });
+  spikes = spikes.filter(spike => spike.y < canvas.height + 30);
+
+  spikeTimer += dt;
+  if (spikeTimer > 3) {
+    spawnSpikes();
+    spikeTimer = 0;
+  }
+
+  if (!exitUnlocked && monstersKilled >= 40) exitUnlocked = true;
+  if (exitUnlocked && rectIntersect(player.x, player.y, player.w, player.h, exitRect.x, exitRect.y, exitRect.w, exitRect.h)) {
+    showEndPanel();
+    return;
+  }
+  requestAnimationFrame(gameLoop);
+}
+
+function loseGame() {
+  lost = true;
+  canvas.style.display = 'none';
+  finishedTime = formatTime(timer);
+  resultTimeLose.textContent = 'Your time: ' + finishedTime;
+  losePanel.style.display = 'block';
+}
+function showEndPanel() {
+  canvas.style.display = 'none';
+  finishedTime = formatTime(timer);
+  resultTimeWin.textContent = 'Your time: ' + finishedTime;
+  endPanel.style.display = 'block';
+}
+function startGame() {
+  h1.style.display = 'none';
+  desc.style.display = 'none';
+  startBtn.style.display = 'none';
+  endPanel.style.display = 'none';
+  losePanel.style.display = 'none';
+  canvas.style.display = 'block';
+  resetGame();
+  requestAnimationFrame(gameLoop);
+}
+
+restartBtn.onclick = startGame;
+restartBtn2.onclick = startGame;
+startBtn.onclick = startGame;
+
+window.onload = function () {
+  loadImages({ fogo1: 'fogo1.png', fogo2: 'fogo2.png' }, () => {
+    startBtn.disabled = false;
+  });
+};
+</script>
+</body>
+</html>
